@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shital Chess - Play Online</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', sans-serif;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // Lucide React Icons as SVG components
+    const Crown = ({ size = 24, className = "" }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+        <path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/>
+        <path d="M5 21h14"/>
+      </svg>
+    );
+
+    const Shield = ({ size = 24, className = "" }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+        <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
+      </svg>
+    );
+
+    const RotateCcw = ({ size = 24, className = "" }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+        <path d="M3 3v5h5"/>
+      </svg>
+    );
+
+    const Undo = ({ size = 24, className = "" }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+        <path d="M3 7v6h6"/>
+        <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
+      </svg>
+    );
+
+    const ChessGame = () => {
+      const initializeBoard = () => {
+        const board = Array(8).fill(null).map(() => Array(8).fill(null));
+        board[0] = ['♜', '♞', '♝', '♛', '♚', '♝', '♞', '♜'];
+        board[1] = Array(8).fill('♟︎');
+        board[6] = Array(8).fill('♙');
+        board[7] = ['♖', '♘', '♗', '♕', '♔', '♗', '♘', '♖'];
+        return board;
+      };
+
+      const [gameState, setGameState] = useState({
+        board: initializeBoard(),
+        currentPlayer: 'white',
+        capturedPieces: { white: [], black: [] },
+        kingMoved: { white: false, black: false },
+        rookMoved: { 
+          white: { kingside: false, queenside: false },
+          black: { kingside: false, queenside: false }
+        },
+        enPassantTarget: null,
+        check: { white: false, black: false },
+        gameOver: null
+      });
+
+      const [history, setHistory] = useState([]);
+      const [selectedSquare, setSelectedSquare] = useState(null);
+      const [validMoves, setValidMoves] = useState([]);
+
+      const whitePieces = ['♔', '♕', '♖', '♗', '♘', '♙'];
+      const blackPieces = ['♚', '♛', '♜', '♝', '♞', '♟︎'];
+
+      const isWhitePiece = (piece) => whitePieces.includes(piece);
+      const isBlackPiece = (piece) => blackPieces.includes(piece);
+      const getPieceColor = (piece) => isWhitePiece(piece) ? 'white' : isBlackPiece(piece) ? 'black' : null;
+
+      const getPieceType = (piece) => {
+        const types = {
+          '♔': 'king', '♚': 'king',
+          '♕': 'queen', '♛': 'queen',
+          '♖': 'rook', '♜': 'rook',
+          '♗': 'bishop', '♝': 'bishop',
+          '♘': 'knight', '♞': 'knight',
+          '♙': 'pawn', '♟︎': 'pawn'
+        };
+        return types[piece];
+      };
+
+      const isValidPosition = (row, col) => row >= 0 && row < 8 && col >= 0 && col < 8;
+
+      const getValidMovesForPiece = (row, col, testBoard = gameState.board, checkForCheck = true) => {
+        const piece = testBoard[row][col];
+        if (!piece) return [];
+        
+        const color = getPieceColor(piece);
+        const type = getPieceType(piece);
+        const moves = [];
+
+        const addMoveIfValid = (r, c) => {
+          if (!isValidPosition(r, c)) return false;
+          const target = testBoard[r][c];
+          if (!target) {
+            moves.push([r, c]);
+            return true;
+          }
+          if (getPieceColor(target) !== color) {
+            moves.push([r, c]);
+          }
+          return false;
+        };
+
+        if (type === 'pawn') {
+          const direction = color === 'white' ? -1 : 1;
+          const startRow = color === 'white' ? 6 : 1;
+          
+          if (isValidPosition(row + direction, col) && !testBoard[row + direction][col]) {
+            moves.push([row + direction, col]);
+            if (row === startRow && !testBoard[row + 2 * direction][col]) {
+              moves.push([row + 2 * direction, col]);
+            }
+          }
+          
+          [-1, 1].forEach(dc => {
+            const newRow = row + direction;
+            const newCol = col + dc;
+            if (isValidPosition(newRow, newCol)) {
+              const target = testBoard[newRow][newCol];
+              if (target && getPieceColor(target) !== color) {
+                moves.push([newRow, newCol]);
+              }
+              if (gameState.enPassantTarget && gameState.enPassantTarget[0] === newRow && gameState.enPassantTarget[1] === newCol) {
+                moves.push([newRow, newCol]);
+              }
+            }
+          });
+        }
+
+        if (type === 'knight') {
+          const knightMoves = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+          knightMoves.forEach(([dr, dc]) => addMoveIfValid(row + dr, col + dc));
+        }
+
+        if (type === 'bishop' || type === 'queen') {
+          const directions = [[-1,-1],[-1,1],[1,-1],[1,1]];
+          directions.forEach(([dr, dc]) => {
+            let r = row + dr, c = col + dc;
+            while (addMoveIfValid(r, c)) {
+              r += dr;
+              c += dc;
+            }
+          });
+        }
+
+        if (type === 'rook' || type === 'queen') {
+          const directions = [[-1,0],[1,0],[0,-1],[0,1]];
+          directions.forEach(([dr, dc]) => {
+            let r = row + dr, c = col + dc;
+            while (addMoveIfValid(r, c)) {
+              r += dr;
+              c += dc;
+            }
+          });
+        }
+
+        if (type === 'king') {
+          const directions = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+          directions.forEach(([dr, dc]) => addMoveIfValid(row + dr, col + dc));
+          
+          if (checkForCheck && !gameState.kingMoved[color] && !isKingInCheck(color, testBoard)) {
+            if (!gameState.rookMoved[color].kingside && 
+                !testBoard[row][5] && !testBoard[row][6] &&
+                !isSquareUnderAttack(row, 5, color, testBoard) &&
+                !isSquareUnderAttack(row, 6, color, testBoard)) {
+              moves.push([row, 6]);
+            }
+            if (!gameState.rookMoved[color].queenside && 
+                !testBoard[row][1] && !testBoard[row][2] && !testBoard[row][3] &&
+                !isSquareUnderAttack(row, 2, color, testBoard) &&
+                !isSquareUnderAttack(row, 3, color, testBoard)) {
+              moves.push([row, 2]);
+            }
+          }
+        }
+
+        if (checkForCheck) {
+          return moves.filter(([toRow, toCol]) => {
+            const newBoard = testBoard.map(r => [...r]);
+            newBoard[toRow][toCol] = newBoard[row][col];
+            newBoard[row][col] = null;
+            return !isKingInCheck(color, newBoard);
+          });
+        }
+
+        return moves;
+      };
+
+      const isSquareUnderAttack = (row, col, byColor, testBoard = gameState.board) => {
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const piece = testBoard[r][c];
+            if (piece && getPieceColor(piece) !== byColor) {
+              const moves = getValidMovesForPiece(r, c, testBoard, false);
+              if (moves.some(([mr, mc]) => mr === row && mc === col)) {
+                return true;
+              }
+            }
+          }
+        }
+        return false;
+      };
+
+      const findKing = (color, testBoard = gameState.board) => {
+        const kingPiece = color === 'white' ? '♔' : '♚';
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            if (testBoard[r][c] === kingPiece) {
+              return [r, c];
+            }
+          }
+        }
+        return null;
+      };
+
+      const isKingInCheck = (color, testBoard = gameState.board) => {
+        const kingPos = findKing(color, testBoard);
+        if (!kingPos) return false;
+        return isSquareUnderAttack(kingPos[0], kingPos[1], color, testBoard);
+      };
+
+      const isCheckmate = (color, board) => {
+        if (!isKingInCheck(color, board)) return false;
+        
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const piece = board[r][c];
+            if (piece && getPieceColor(piece) === color) {
+              const moves = getValidMovesForPiece(r, c, board);
+              if (moves.length > 0) return false;
+            }
+          }
+        }
+        return true;
+      };
+
+      const isStalemate = (color, board) => {
+        if (isKingInCheck(color, board)) return false;
+        
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const piece = board[r][c];
+            if (piece && getPieceColor(piece) === color) {
+              const moves = getValidMovesForPiece(r, c, board);
+              if (moves.length > 0) return false;
+            }
+          }
+        }
+        return true;
+      };
+
+      useEffect(() => {
+        const whiteCheck = isKingInCheck('white', gameState.board);
+        const blackCheck = isKingInCheck('black', gameState.board);
+        
+        let newGameOver = null;
+        if (isCheckmate(gameState.currentPlayer, gameState.board)) {
+          newGameOver = gameState.currentPlayer === 'white' ? 'Black wins by checkmate!' : 'White wins by checkmate!';
+        } else if (isStalemate(gameState.currentPlayer, gameState.board)) {
+          newGameOver = 'Draw by stalemate!';
+        }
+
+        setGameState(prev => ({
+          ...prev,
+          check: { white: whiteCheck, black: blackCheck },
+          gameOver: newGameOver
+        }));
+      }, [gameState.board, gameState.currentPlayer]);
+
+      const handleSquareClick = (row, col) => {
+        if (gameState.gameOver) return;
+
+        if (selectedSquare) {
+          const [selectedRow, selectedCol] = selectedSquare;
+          const piece = gameState.board[selectedRow][selectedCol];
+          
+          if (getPieceColor(piece) === gameState.currentPlayer) {
+            const isValidMove = validMoves.some(([r, c]) => r === row && c === col);
+            
+            if (isValidMove) {
+              setHistory([...history, { ...gameState }]);
+
+              const newBoard = gameState.board.map(r => [...r]);
+              const capturedPiece = newBoard[row][col];
+              const pieceType = getPieceType(piece);
+              let newCaptured = { ...gameState.capturedPieces };
+              
+              if (pieceType === 'pawn' && gameState.enPassantTarget && 
+                  gameState.enPassantTarget[0] === row && gameState.enPassantTarget[1] === col) {
+                const captureRow = gameState.currentPlayer === 'white' ? row + 1 : row - 1;
+                const captured = newBoard[captureRow][col];
+                newBoard[captureRow][col] = null;
+                if (captured) {
+                  getPieceColor(captured) === 'white' ? newCaptured.white.push(captured) : newCaptured.black.push(captured);
+                }
+              }
+              
+              if (pieceType === 'king' && Math.abs(col - selectedCol) === 2) {
+                const rookCol = col > selectedCol ? 7 : 0;
+                const newRookCol = col > selectedCol ? 5 : 3;
+                newBoard[row][newRookCol] = newBoard[row][rookCol];
+                newBoard[row][rookCol] = null;
+              }
+              
+              newBoard[row][col] = piece;
+              newBoard[selectedRow][selectedCol] = null;
+              
+              if (pieceType === 'pawn' && (row === 0 || row === 7)) {
+                newBoard[row][col] = gameState.currentPlayer === 'white' ? '♕' : '♛';
+              }
+              
+              if (capturedPiece && capturedPiece !== piece) {
+                getPieceColor(capturedPiece) === 'white' ? newCaptured.white.push(capturedPiece) : newCaptured.black.push(capturedPiece);
+              }
+              
+              const newKingMoved = { ...gameState.kingMoved };
+              const newRookMoved = { ...gameState.rookMoved };
+              
+              if (pieceType === 'king') {
+                newKingMoved[gameState.currentPlayer] = true;
+              }
+              if (pieceType === 'rook') {
+                if (selectedCol === 0) {
+                  newRookMoved[gameState.currentPlayer] = { ...newRookMoved[gameState.currentPlayer], queenside: true };
+                } else if (selectedCol === 7) {
+                  newRookMoved[gameState.currentPlayer] = { ...newRookMoved[gameState.currentPlayer], kingside: true };
+                }
+              }
+              
+              const newEnPassant = pieceType === 'pawn' && Math.abs(row - selectedRow) === 2 
+                ? [gameState.currentPlayer === 'white' ? row + 1 : row - 1, col] 
+                : null;
+              
+              setGameState({
+                board: newBoard,
+                currentPlayer: gameState.currentPlayer === 'white' ? 'black' : 'white',
+                capturedPieces: newCaptured,
+                kingMoved: newKingMoved,
+                rookMoved: newRookMoved,
+                enPassantTarget: newEnPassant,
+                check: gameState.check,
+                gameOver: gameState.gameOver
+              });
+            }
+          }
+          
+          setSelectedSquare(null);
+          setValidMoves([]);
+        } else {
+          const piece = gameState.board[row][col];
+          if (piece && getPieceColor(piece) === gameState.currentPlayer) {
+            setSelectedSquare([row, col]);
+            const moves = getValidMovesForPiece(row, col);
+            setValidMoves(moves);
+          }
+        }
+      };
+
+      const undoMove = () => {
+        if (history.length === 0) return;
+        
+        const previousState = history[history.length - 1];
+        setGameState(previousState);
+        setHistory(history.slice(0, -1));
+        setSelectedSquare(null);
+        setValidMoves([]);
+      };
+
+      const resetGame = () => {
+        setGameState({
+          board: initializeBoard(),
+          currentPlayer: 'white',
+          capturedPieces: { white: [], black: [] },
+          kingMoved: { white: false, black: false },
+          rookMoved: { 
+            white: { kingside: false, queenside: false },
+            black: { kingside: false, queenside: false }
+          },
+          enPassantTarget: null,
+          check: { white: false, black: false },
+          gameOver: null
+        });
+        setHistory([]);
+        setSelectedSquare(null);
+        setValidMoves([]);
+      };
+
+      const getSquareColor = (row, col) => {
+        const isLight = (row + col) % 2 === 0;
+        const isSelected = selectedSquare && selectedSquare[0] === row && selectedSquare[1] === col;
+        const isValidMove = validMoves.some(([r, c]) => r === row && c === col);
+        const kingPos = findKing(gameState.currentPlayer);
+        const isKingSquare = kingPos && kingPos[0] === row && kingPos[1] === col && gameState.check[gameState.currentPlayer];
+        
+        if (isKingSquare) return 'bg-red-500';
+        if (isSelected) return 'bg-yellow-400';
+        if (isValidMove) return isLight ? 'bg-green-200' : 'bg-green-600';
+        return isLight ? 'bg-amber-100' : 'bg-amber-800';
+      };
+
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 flex items-center justify-center p-4">
+          <div className="max-w-4xl w-full">
+            <div className="text-center mb-6">
+              <h1 className="text-5xl font-bold text-white mb-2 flex items-center justify-center gap-3">
+                <Crown size={48} className="text-yellow-400" />
+                Shital Chess
+                <Shield size={48} className="text-blue-400" />
+              </h1>
+              <p className="text-gray-300 text-lg">Full Rules Implementation</p>
+            </div>
+
+            <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 shadow-2xl border border-white/20">
+              <div className="flex justify-between items-center mb-4">
+                <div className="text-white text-xl font-semibold">
+                  {gameState.gameOver ? (
+                    <span className="text-yellow-300">{gameState.gameOver}</span>
+                  ) : (
+                    <>
+                      Turn: <span className={gameState.currentPlayer === 'white' ? 'text-yellow-300' : 'text-gray-300'}>
+                        {gameState.currentPlayer === 'white' ? '⚪ White' : '⚫ Black'}
+                      </span>
+                      {gameState.check[gameState.currentPlayer] && <span className="text-red-400 ml-2">• CHECK!</span>}
+                    </>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <button 
+                    onClick={undoMove}
+                    disabled={history.length === 0}
+                    className="bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-700 hover:to-red-700 disabled:from-gray-600 disabled:to-gray-700 disabled:cursor-not-allowed disabled:opacity-50 text-white px-5 py-2 rounded-lg font-semibold transition-all transform hover:scale-105 shadow-lg flex items-center gap-2"
+                  >
+                    <Undo size={20} />
+                    Undo
+                  </button>
+                  <button 
+                    onClick={resetGame}
+                    className="bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white px-5 py-2 rounded-lg font-semibold transition-all transform hover:scale-105 shadow-lg flex items-center gap-2"
+                  >
+                    <RotateCcw size={20} />
+                    New Game
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-[auto_1fr_auto] gap-4">
+                <div className="bg-black/30 rounded-xl p-3 backdrop-blur">
+                  <div className="text-white text-sm font-semibold mb-2">Captured ⚪</div>
+                  <div className="flex flex-wrap gap-1 min-w-[60px]">
+                    {gameState.capturedPieces.white.map((piece, i) => (
+                      <span key={i} className="text-2xl opacity-60">{piece}</span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-gradient-to-br from-amber-900 to-amber-950 p-4 rounded-xl shadow-2xl border-4 border-amber-700">
+                  <div className="grid grid-cols-8 gap-0 w-full aspect-square">
+                    {gameState.board.map((row, rowIndex) => 
+                      row.map((piece, colIndex) => (
+                        <div
+                          key={`${rowIndex}-${colIndex}`}
+                          onClick={() => handleSquareClick(rowIndex, colIndex)}
+                          className={`
+                            ${getSquareColor(rowIndex, colIndex)}
+                            flex items-center justify-center
+                            cursor-pointer
+                            transition-all duration-200
+                            hover:brightness-110
+                            border border-amber-900/20
+                            relative
+                            group
+                            aspect-square
+                          `}
+                        >
+                          <span className="text-5xl select-none transition-transform group-hover:scale-110 drop-shadow-lg">
+                            {piece || '\u00A0'}
+                          </span>
+                          {colIndex === 0 && (
+                            <span className="absolute left-1 top-1 text-xs font-bold opacity-40">
+                              {8 - rowIndex}
+                            </span>
+                          )}
+                          {rowIndex === 7 && (
+                            <span className="absolute right-1 bottom-1 text-xs font-bold opacity-40">
+                              {String.fromCharCode(97 + colIndex)}
+                            </span>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-black/30 rounded-xl p-3 backdrop-blur">
+                  <div className="text-white text-sm font-semibold mb-2">Captured ⚫</div>
+                  <div className="flex flex-wrap gap-1 min-w-[60px]">
+                    {gameState.capturedPieces.black.map((piece, i) => (
+                      <span key={i} className="text-2xl opacity-60">{piece}</span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 text-center text-gray-300 text-sm">
+                {!gameState.gameOver && (
+                  <>
+                    Green squares show valid moves • Red king means check
+                    {history.length > 0 && <span className="ml-2">• Moves played: {history.length}</span>}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    ReactDOM.render(<ChessGame />, document.getElementById('root'));
+  </script>
+</body>
+</html>
